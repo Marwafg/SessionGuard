@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="10">
+<title>SessionGuard | Session Security Monitoring</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#060a14; --panel:#0c1322; --panel2:#0f192d; --line:#1a2a47;
+    --text:#d6e2f5; --muted:#7b8fb0;
+    --cyan:#22d3ee; --red:#ff4d6d; --amber:#fbbf24; --green:#34d399; --blue:#4f8cff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"Segoe UI",system-ui,sans-serif; font-size:14px;
+    background-image:
+      linear-gradient(rgba(34,211,238,.035) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(34,211,238,.035) 1px,transparent 1px);
+    background-size:34px 34px;
+  }
+  .mono{font-family:Consolas,"Courier New",monospace}
+  header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 28px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#0b1426,#080e1c);
+  }
+  .brand{display:flex;align-items:center;gap:12px}
+  .brand h1{font-size:20px;letter-spacing:3px;font-weight:700}
+  .brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:2px}
+  .live{display:flex;align-items:center;gap:8px;color:var(--green);font-size:12px;letter-spacing:2px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  main{padding:22px 28px;max-width:1500px;margin:0 auto}
+  .panel{
+    background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:12px;padding:16px 18px;
+    box-shadow:0 0 0 1px rgba(34,211,238,.04),0 8px 28px rgba(0,0,0,.35);
+  }
+  .panel h2{font-size:11px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:12px;font-weight:600}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
+  .kpi{position:relative;overflow:hidden}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
+  .kpi .label{color:var(--muted);font-size:11px;letter-spacing:2px;text-transform:uppercase}
+  .kpi .value{font-size:38px;font-weight:700;margin-top:6px;color:var(--c);text-shadow:0 0 18px var(--c)}
+  .row{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:16px;margin-bottom:16px}
+  .row2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-bottom:16px}
+  .gauge{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%}
+  .gauge svg{width:170px;height:170px}
+  .gauge .lvl{margin-top:8px;font-size:12px;letter-spacing:3px;font-weight:700}
+  .chartbox{position:relative;height:200px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{
+    text-align:left;color:var(--muted);font-size:10.5px;letter-spacing:1.5px;
+    text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line);font-weight:600
+  }
+  td{padding:9px 10px;border-bottom:1px solid rgba(26,42,71,.6)}
+  tr:hover td{background:rgba(34,211,238,.04)}
+  .scroll{overflow-x:auto}
+  .pill{
+    display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;
+    font-weight:700;letter-spacing:1px;border:1px solid;
+  }
+  .p-high{color:var(--red);border-color:var(--red);background:rgba(255,77,109,.12)}
+  .p-medium{color:var(--amber);border-color:var(--amber);background:rgba(251,191,36,.12)}
+  .p-info{color:var(--blue);border-color:var(--blue);background:rgba(79,140,255,.12)}
+  .p-ok{color:var(--green);border-color:var(--green);background:rgba(52,211,153,.10)}
+  .rules li{list-style:none;padding:8px 0;border-bottom:1px solid rgba(26,42,71,.6);display:flex;gap:10px;align-items:flex-start}
+  .rules li:last-child{border-bottom:none}
+  .rid{min-width:32px;font-weight:700;color:var(--cyan)}
+  .rules span.t{color:var(--text)}
+  .rules em{font-style:normal;margin-left:auto}
+  footer{color:var(--muted);text-align:center;font-size:11px;letter-spacing:1.5px;padding:10px 0 26px}
+  @media(max-width:1000px){
+    .kpis{grid-template-columns:repeat(2,1fr)} .row,.row2{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+{% set pct = ((stats.suspicious * 100 / stats.total) | round | int) if stats.total else 0 %}
+{% set dash = pct * 3.267 %}
+{% set lvl = 'HIGH' if stats.high > 0 else ('ELEVATED' if stats.suspicious > 0 else 'LOW') %}
+{% set lc = 'var(--red)' if stats.high > 0 else ('var(--amber)' if stats.suspicious > 0 else 'var(--green)') %}
+
+<header>
+  <div class="brand">
+    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2l8 3v6c0 5-3.4 9.2-8 11-4.6-1.8-8-6-8-11V5l8-3z"/>
+      <rect x="9" y="10.5" width="6" height="5" rx="1"/><path d="M10.5 10.5V9a1.5 1.5 0 013 0v1.5"/>
+    </svg>
+    <div><h1>SESSIONGUARD</h1><small>SESSION SECURITY MONITORING</small></div>
+  </div>
+  <div class="live mono"><span class="dot"></span>LIVE &middot; REFRESH 10s</div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="panel kpi" style="--c:var(--cyan)"><div class="label">Total events</div><div class="value mono">{{ stats.total }}</div></div>
+    <div class="panel kpi" style="--c:var(--green)"><div class="label">Normal</div><div class="value mono">{{ stats.normal }}</div></div>
+    <div class="panel kpi" style="--c:var(--amber)"><div class="label">Suspicious</div><div class="value mono">{{ stats.suspicious }}</div></div>
+    <div class="panel kpi" style="--c:var(--red)"><div class="label">High alerts</div><div class="value mono">{{ stats.high }}</div></div>
+  </section>
+
+  <section class="row">
+    <div class="panel">
+      <h2>Threat level</h2>
+      <div class="gauge">
+        <svg viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="52" fill="none" stroke="#14213a" stroke-width="10"/>
+          <circle cx="60" cy="60" r="52" fill="none" stroke="{{ lc }}" stroke-width="10"
+                  stroke-linecap="round" stroke-dasharray="{{ dash }} 326.7"
+                  transform="rotate(-90 60 60)" style="filter:drop-shadow(0 0 6px {{ lc }})"/>
+          <text x="60" y="62" text-anchor="middle" fill="#d6e2f5" font-size="26" font-weight="700" font-family="Consolas,monospace">{{ pct }}%</text>
+          <text x="60" y="78" text-anchor="middle" fill="#7b8fb0" font-size="8" letter-spacing="1.5">SUSPICIOUS</text>
+        </svg>
+        <div class="lvl mono" style="color:{{ lc }}">LEVEL: {{ lvl }}</div>
+      </div>
+    </div>
+    <div class="panel"><h2>Normal vs suspicious</h2><div class="chartbox"><canvas id="statusChart"></canvas></div></div>
+    <div class="panel"><h2>Alerts by severity</h2><div class="chartbox"><canvas id="sevChart"></canvas></div></div>
+  </section>
+
+  <section class="row2">
+    <div class="panel">
+      <h2>Recent events</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>ID</th><th>Session</th><th>Time</th><th>Event</th><th>Source IP</th><th>Device</th><th>State</th><th>Status</th><th>Rules</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td class="mono">{{ r.e.id }}</td><td class="mono">{{ r.e.session_ref }}</td>
+            <td class="mono">{{ r.e.timestamp }}</td><td>{{ r.e.event_type }}</td>
+            <td class="mono">{{ r.e.source_ip }}</td><td>{{ r.e.device_label }}</td><td>{{ r.e.session_status }}</td>
+            <td><span class="pill {{ 'p-medium' if r.status == 'Suspicious' else 'p-ok' }}">{{ r.status|upper }}</span></td>
+            <td class="mono">{{ r.rules }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" style="color:var(--muted)">No events yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="panel">
+      <h2>Detection rules</h2>
+      <ul class="rules">
+        <li><span class="rid mono">R1</span><span class="t">Expired session on protected page</span><em class="pill p-high">HIGH</em></li>
+        <li><span class="rid mono">R2</span><span class="t">Unknown session reference</span><em class="pill p-high">HIGH</em></li>
+        <li><span class="rid mono">R3</span><span class="t">Same session, different IP (5 min)</span><em class="pill p-medium">MEDIUM</em></li>
+        <li><span class="rid mono">R4</span><span class="t">Unexpected device change</span><em class="pill p-medium">MEDIUM</em></li>
+        <li><span class="rid mono">R5</span><span class="t">3+ failed logins, same IP (5 min)</span><em class="pill p-high">HIGH</em></li>
+        <li><span class="rid mono">R6</span><span class="t">Normal login event</span><em class="pill p-info">INFO</em></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Recent alerts</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>ID</th><th>Event</th><th>Rule</th><th>Severity</th><th>Description</th><th>Created (UTC)</th></tr></thead>
+      <tbody>
+      {% for a in alerts %}
+        <tr>
+          <td class="mono">{{ a.id }}</td><td class="mono">{{ a.event_id }}</td><td class="mono">{{ a.rule_name }}</td>
+          <td><span class="pill {{ 'p-high' if a.severity == 'High' else ('p-medium' if a.severity == 'Medium' else 'p-info') }}">{{ a.severity|upper }}</span></td>
+          <td>{{ a.description }}</td><td class="mono">{{ a.created_at }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" style="color:var(--muted)">No alerts yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</main>
+
+<footer>ISOLATED LAB &middot; SYNTHETIC EVENTS &middot; NO RAW SESSION COOKIES STORED</footer>
+
+<script>
+  Chart.defaults.color = '#7b8fb0';
+  Chart.defaults.font.family = 'Segoe UI, sans-serif';
+  new Chart(document.getElementById('statusChart'), {
+    type: 'doughnut',
+    data: { labels: ['Normal', 'Suspicious'],
+      datasets: [{ data: [{{ stats.normal }}, {{ stats.suspicious }}],
+        backgroundColor: ['#34d399', '#fbbf24'], borderColor: '#0c1322', borderWidth: 3 }] },
+    options: { maintainAspectRatio: false, cutout: '68%', plugins: { legend: { position: 'bottom' } } }
+  });
+  new Chart(document.getElementById('sevChart'), {
+    type: 'bar',
+    data: { labels: ['High', 'Medium', 'Info'],
+      datasets: [{ data: [{{ sev['High'] }}, {{ sev['Medium'] }}, {{ sev['Informational'] }}],
+        backgroundColor: ['#ff4d6d', '#fbbf24', '#4f8cff'], borderRadius: 6 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#14213a' } },
+                x: { grid: { display: false } } } }
+  });
+</script>
+</body>
+</html>
